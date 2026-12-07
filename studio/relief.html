@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>行政区划与地形 · 自动制图工作台</title>
+<meta name="description" content="用真实 DEM、卫星影像和行政区划生成三维地图，支持原始海拔查询、专题图层和批量导出。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314262e'/%3E%3Cpath d='M6 10l7-3 7 3 6-3v16l-6 3-7-3-7 3z' fill='%2399e5df'/%3E%3Cpath d='M13 7v16m7-13v16' stroke='%2314262e' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./studio.css">
+<script defer src="./lib/jspdf.umd.min.js"></script>
+<script defer src="./lib/jszip.min.js"></script>
+<script defer src="./lib/papaparse.min.js"></script>
+<script type="importmap">{"imports":{"three":"./vendor/build/three.module.js","three/addons/":"./vendor/examples/jsm/"}}</script>
+</head>
+<body>
+<header class="studio-header"><span class="studio-brand" aria-hidden="true">◩</span><h1>地形制图工作台</h1><button id="toggle-workflow" type="button" aria-controls="workflow-panel" aria-expanded="false">制图设置</button><a href="./acceptance.html">验收说明</a></header>
+<main class="relief">
+  <section class="studio-preview" aria-labelledby="map-title">
+    <div class="preview-shell" id="preview-shell">
+      <div class="preview-heading">
+        <div><h2 id="map-title">行政区划与地形</h2><p id="map-subtitle"></p></div>
+        <div class="relief-controls">
+          <button id="restore" aria-pressed="true" disabled>立体</button>
+          <button id="north-view" aria-pressed="false" disabled>正北俯视</button>
+          <button id="fullscreen" aria-pressed="false" hidden>全屏</button>
+          <button id="save" class="primary" disabled>导出成图</button>
+        </div>
+      </div>
+      <div class="terrain-display" role="group" aria-label="地形起伏显示方式">
+        <button id="actual-relief" type="button" aria-pressed="true" disabled>真实比例 1×</button>
+        <button id="inspect-relief" type="button" title="放大视角查看地形，垂直比例保持1×" disabled>近看地形</button>
+        <button id="enhanced-relief" type="button" aria-pressed="false" disabled>起伏增强（可选）</button>
+        <p id="terrain-readout" role="status" aria-live="polite">正在读取真实高程…</p>
+      </div>
+      <div class="map-viewport">
+        <div id="scene" role="img" aria-label="区划裁切的悬浮式立体地形"></div>
+        <output id="elevation-query" role="status" hidden></output>
+        <div class="camera-tools" role="group" aria-label="取景控制">
+          <button id="zoom-out" type="button" aria-label="缩小地图" disabled>−</button>
+          <button id="zoom-in" type="button" aria-label="放大地图" disabled>+</button>
+          <button id="fit-map" type="button" disabled>全图</button>
+          <button id="probe-elevation" type="button" aria-pressed="false" disabled>查海拔</button>
+          <label class="camera-zoom">缩放 <output id="zoom-value">104%</output><input id="camera-zoom" type="range" min="50" max="280" step="1" value="104" disabled></label>
+          <details class="camera-adjust"><summary>调整视角</summary><div>
+            <label>水平旋转 <output id="yaw-value">11°</output><input id="camera-yaw" type="range" min="-180" max="180" step="1" value="11" disabled></label>
+            <label>俯视角 <output id="pitch-value">35°</output><input id="camera-pitch" type="range" min="5" max="90" step="1" value="35" disabled></label>
+            <p>拖动地形也可旋转；导出保留当前角度与缩放。</p>
+          </div></details>
+        </div>
+      </div>
+    </div>
+    <div class="preview-meta">
+      <ul class="map-key" aria-label="地图图例"><li><i aria-hidden="true"></i>行政外界</li><li data-district-key><i class="district" aria-hidden="true"></i>下辖区划界线</li><li data-label-key><i class="marker" aria-hidden="true"></i>区内标注点</li><li data-label-key><i class="leader" aria-hidden="true"></i>区名引线</li></ul>
+      <p id="relief-status" role="status" aria-live="polite">正在读取区划与影像…</p>
+    </div>
+    <p id="sources"></p>
+  </section>
+  <aside class="workflow" id="workflow-panel" aria-labelledby="workflow-title">
+    <div class="workflow-heading"><h2 id="workflow-title">自动制图</h2><button id="close-workflow" type="button" aria-label="关闭制图设置">关闭</button></div>
+    <p class="workflow-note">选区、叠加专题、导出成图</p>
+    <form id="city-form" action="./relief.html" method="get">
+      <input type="hidden" id="terrain-mode" name="terrain" value="actual">
+      <input type="hidden" name="apply" value="1">
+      <div class="workflow-fields">
+        <label>查找地区<input id="city-search" type="search" placeholder="地区名称、所在省或行政代码" autocomplete="off" aria-describedby="city-search-status"></label>
+        <p id="city-search-status" class="workflow-note" role="status" hidden></p>
+        <label>地区<select id="city" name="city" disabled required></select></label>
+        <p id="city-coverage" class="workflow-note"></p>
+        <p id="region-update" class="workflow-note" role="status" hidden></p>
+        <label>出图视角<select id="view-mode" name="view"><option value="relief">悬浮立体图</option><option value="north">正北俯视图</option></select></label>
+      </div>
+      <details open id="lighting-panel">
+        <summary>光影与风格</summary>
+        <label>地表着色<select id="surface-mode" name="surface"><option value="blend">影像 + 海拔色</option><option value="elevation">海拔分层色</option><option value="imagery">原始影像</option></select></label>
+        <p class="workflow-note" id="elevation-note">颜色依据原始 DEM 海拔（米），同一海拔使用相同色彩；不表示植被、积雪或地下地质。</p>
+        <label>渲染风格<select id="render-style" name="style"><option value="cinematic">电影光影</option><option value="atlas">浅色地图集</option></select></label>
+        <label>主光方向 <output id="light-angle-value">315°</output><input id="light-angle" name="light" type="range" min="0" max="360" step="5" value="315"></label>
+        <label>光照强度 <output id="light-strength-value">110%</output><input id="light-strength" name="strength" type="range" min="60" max="160" step="5" value="110"></label>
+        <p class="workflow-note">真实影像与高程由数据决定；光影用于展示，不代表拍摄时的太阳位置。</p>
+      </details>
+      <details id="district-details">
+        <summary id="district-summary">下辖区划与标注</summary>
+        <div class="selection-actions"><button type="button" id="select-all">全选</button><button type="button" id="select-none">清空标注</button></div>
+        <div id="district-options" class="district-options"></div>
+        <p id="district-note" class="workflow-note"></p>
+      </details>
+      <details>
+        <summary>进阶设置</summary>
+        <label for="scale">地形垂直比例 <output id="ratio">1×</output>
+          <input id="scale" name="height" type="range" min="1" max="20" step="0.5" value="1" disabled>
+        </label>
+        <p class="workflow-note">默认 1×，以真实 DEM 米值展示起伏，垂直和中心纬度处的水平距离使用相同单位。全市跨度远大于山体高差时，真实比例下起伏较小，可放大查看或使用海拔色辨认。</p>
+        <p class="workflow-note">起伏增强需主动选择，手动可调至 20×，出图始终标注实际倍率。海拔颜色始终按原始高度计算。底座岩层仅为示意，不参与海拔统计。</p>
+      </details>
+      <button type="submit" id="build-map" class="primary" disabled>生成提示词和专题图</button>
+    </form>
+    <details id="theme-panel">
+      <summary>专题图层</summary>
+      <p class="workflow-note">导入人口统计 CSV 或火点 CSV/GeoJSON，文件在浏览器内处理。</p>
+      <label>专题类型<select id="theme-kind"><option value="population">人口分区</option><option value="fire">火点分布</option></select></label>
+      <label>数据文件<input id="theme-file" type="file" accept=".csv,.json,.geojson"></label>
+      <label>来源与统计日期<input id="theme-source" maxlength="120" placeholder="例如 某市统计公报，2025 年"></label>
+      <div class="selection-actions"><button id="theme-apply" type="button" disabled>应用图层</button><button id="theme-clear" type="button" disabled>移除</button><button id="theme-template" type="button">下载字段模板</button></div>
+      <p id="theme-status" class="workflow-note" role="status">人口字段为 code、value；火点字段为 longitude、latitude。GeoJSON 支持 WGS84 Point。</p>
+      <p class="workflow-note"><a href="https://firms.modaps.eosdis.nasa.gov/download/" target="_blank" rel="noopener">NASA FIRMS 火点下载</a> · 统计人口请采用当地统计公报。</p>
+      <button id="theme-example" type="button" hidden>加载北京 2020 七普人口</button>
+      <a id="population-source" class="workflow-note" href="https://tjj.beijing.gov.cn/tjsj_31433/tjgb_31445/rpgb_31449/202105/P020210519338474897101.pdf" target="_blank" rel="noopener" hidden>北京市统计局原始公报</a>
+    </details>
+    <details id="export-panel">
+      <summary>导出与批量制图</summary>
+      <label>版式模板<select id="export-size"><option value="portrait">报告竖版</option><option value="wide">演示横版 1920 × 1080</option><option value="square">方形 1800 × 1800</option><option value="a4">A4 2480 × 3508</option></select></label>
+      <label>文件格式<select id="export-format"><option value="png">PNG 图片</option><option value="pdf">PDF 文档</option></select></label>
+      <label>出图构图<select id="export-framing"><option value="preview">保持当前取景</option><option value="city">整市适配版式</option></select></label>
+      <p class="workflow-note">保持当前取景会按比例留白适配纸张；整市适配会重新安排画幅。两者均保留当前观察角度与缩放。</p>
+      <p class="workflow-note">PDF 保留完整成图，地图与文字合成为高分辨率图像。</p>
+      <label>批量视角<select id="batch-view"><option value="relief">立体图</option><option value="north">正北俯视图</option></select></label>
+      <label>筛选批量地区<input id="batch-search" type="search" placeholder="名称或行政代码" autocomplete="off"></label>
+      <p id="batch-selection" class="workflow-note" role="status"></p>
+      <div id="batch-cities" class="district-options"></div>
+      <button id="batch-export" type="button" disabled>批量导出 ZIP</button>
+      <p id="export-status" class="workflow-note" role="status">批量逐城生成，专题数据随当前城市出图。</p>
+    </details>
+    <details>
+      <summary>制图提示词</summary>
+      <label for="render-prompt" class="sr-only">制图提示词</label>
+      <textarea id="render-prompt" rows="5"></textarea>
+      <div class="prompt-row"><button type="button" id="copy-render-prompt">复制提示词</button><p id="prompt-note" class="workflow-note" role="status"></p></div>
+    </details>
+    <details>
+      <summary>数据与复现</summary>
+      <p class="workflow-note">当前地区的区界和影像来源见地图下方。下载制图参数可获取数据指纹和相机设置。</p>
+      <button type="button" id="save-recipe" disabled>下载制图参数</button>
+      <button type="button" id="copy-map-link" disabled>复制选区链接</button>
+      <p class="workflow-note" id="recipe-note" role="status"></p>
+    </details>
+  </aside>
+</main>
+<button id="drawer-backdrop" type="button" aria-label="关闭设置抽屉" hidden></button>
+<script type="module">
+import("./relief.js").catch(error => {
+  document.querySelector("#relief-status").textContent = "出图失败。 " + error.message + " 请检查本地模型文件和网络。";
+  console.error(error);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/zzhonglei/GeoCode-Release",
+  "retrieved": "2026-11-24",
+  "crs": "EPSG:4326, per source documentation",
+  "dataDate": "not disclosed",
+  "files": {
+    "china_city.geojson": {
+      "sha256": "a3038b09823597c5b03ea2563455cebcc90559e83764f5d49d38a1403ad8683a",
+      "features": 375
+    },
+    "china_county.geojson": {
+      "sha256": "22db6c54b9cb0118ecdcc8a117bf2da4fc24a2229cdba7e6e55dbb5dd56e8246",
+      "features": 2891
+    },
+    "china_province.geojson": {
+      "sha256": "672b321924533dc2d4eb1429de322e3b612a5c9de860f518828a25e75ba6f262",
+      "features": 34
+    }
+  }
+}
