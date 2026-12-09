@@ -4,7 +4,7 @@
 
 个人项目 · [ryanjiang830-hub](https://github.com/ryanjiang830-hub) 发布和维护。第三方地理数据及依赖的署名见数据来源说明。
 
-[在线演示](https://terrain-map-studio-review.blissfulcarousel6.chatgpt.site/) · [数据来源和许可](docs/data-sources.md) · [English quick start](#english-quick-start)
+[在线演示](https://zgkjxx-terrain-map.blissfulcarousel6.chatgpt.site/) · [数据来源和许可](docs/data-sources.md) · [English quick start](#english-quick-start)
 
 ![三维制图工作台的实际截图，地图显示深圳市的地表高程和区划](docs/preview.png)
 
